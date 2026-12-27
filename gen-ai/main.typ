@@ -51,16 +51,15 @@
 // Keep tables on one page
 #show table: set block(breakable: false)
 
-= Gen AI
+= Generative AI
 
-== Generative AI
-=== Types
+== Types
 - Autoregressive: One step at a time (e.g. ChatGPT)
 - Diffusion: Iterative denoising (Image generation)
 - Latent Variable (e.g. VAEs)
 - Adversarial: Generator vs discriminator (e.g. GANs)
 
-=== Taxonomy
+== Taxonomy
 *Generative Models*
 - Explicit density
   - Approximate density
@@ -73,7 +72,9 @@
 - Implicit density
   - Generative adversarial networks
 
-=== Guess the Next Character
+= From n-grams to language models
+
+== Guess the next character
 Our bigram model has learned a probability distribution for the next character.
 
 #table(
@@ -87,7 +88,7 @@ Our bigram model has learned a probability distribution for the next character.
 
 #note[Always using the largest probability (greedy) results in `<START> -> a -> n -> n -> n -> ...`]
 
-=== Sampling
+== Sampling
 _Drawing randomly from a probability distribution_.
 
 For example:
@@ -103,7 +104,7 @@ For example:
 
 If $u = 0.89 ->$ sample `m`
 
-=== n-grams
+== n-grams
 Instead of always guessing the next character from just the previous one,
 an n-gram model uses the previous $n - 1$ characters.
 
@@ -125,7 +126,7 @@ an n-gram model uses the previous $n - 1$ characters.
   [4-gram], [3 previous characters], $Pr("a" | "ari")$,
 )
 
-==== Scaling problem
+=== Scaling problem
 We have 27 possible next symbols (26 + `<END>`) and
 27 possible current symbols (26 + `<START>`).
 
@@ -138,7 +139,7 @@ We have 27 possible next symbols (26 + `<END>`) and
   [*10-gram*], $27^9$, $27$, $27^10$,
 )
 
-==== Sparse data problem
+=== Sparse data problem
 Certain contexts are never observed.
 #grid(
   columns: (1fr, 1fr),
@@ -167,7 +168,7 @@ the model might see contexts it never met during training.
 - *Unseen transition*: the model saw "maria" but never "mario", so
   $Pr("o" | "mari") = 0$, even though "mario" is a plausible name.
 
-=== Core idea
+== Core idea
 n-grams are very limited and a naive approach, but the
 core mental model of the loop stays the same:
 #let badge(color, content) = box(
@@ -179,7 +180,9 @@ core mental model of the loop stays the same:
 
 #[
   #set text(size: 9pt)
-  #badge(red)[learn patterns] $->$ #badge(blue)[predict next item distribution] $->$ #badge(blue)[sample] $->$ #badge(blue)[append] $->$ #badge(blue)[repeat]
+  #badge(red)[learn patterns] $->$ #badge(blue)[predict next item distribution] $->$ #badge(blue)[sample] $->$ #badge(
+    blue,
+  )[append] $->$ #badge(blue)[repeat]
 ]
 
 LLMs keep the same loop but replace the count table with a
@@ -187,30 +190,29 @@ neural network.
 
 Usually, models don't work with raw characters, but with IDs.
 
-=== Language models
+= Language models
 #[
   #let b(content) = badge(teal)[#content]
   #b[text seen so far] $->$ #b[possible continuations] $->$ #b[probabilities]
 ]
 
-
-=== Autoregressive language models
+== Autoregressive models
 - Predict the next token in a sequence
 - Represent words and sentences as vectors (embeddings) in high dimensional spaces
 - Learn statistical patterns of how tokens fit together in context
 
-==== Embedding vs. context
+=== Embedding vs. context
 An embedding describes a token on its own. The Transformer adds the context.
 
 #include "diagrams/embedding-vs-context.typ"
 
-==== Contextual representations of "bank"
+=== Contextual representations of "bank"
 The same token gets a different vector depending on its context,
 close to words with a related meaning.
 
 #include "diagrams/contextual-bank.typ"
 
-==== From text to transformer
+=== From text to transformer
 #[
   #set text(size: 9pt)
   #let b(content) = badge(purple)[#content]
@@ -232,7 +234,7 @@ The *embedding lookup* then indexes into the embedding table (a big matrix) and 
 
 #merke[Instead of a big, sparse lookup table, we learn a function that can generalize. Modern LLMs use a transformer for this function.]
 
-=== Transformers
+== Transformers
 The Transformer maps the current context to a score for *every* possible next token in the vocabulary.
 
 #include "diagrams/next-token-scores.typ"
@@ -264,11 +266,15 @@ $Pr("next token" | "context")$.
   )
 ]
 
-*Softmax:*
+== Decoding
+=== Softmax
 $
   Pr_i = e^(x_i) / (sum_j e^(x_j)), quad "where" x_i equiv "Logit" i
 $
-With temperature:
+
+#include "diagrams/logit-rules.typ"
+
+=== Temperature
 $
   Pr_i (T) = e^(x_i \/ T) / (sum_j e^(x_j \/ T))
 $
@@ -284,7 +290,7 @@ Effect of the temperature:
 - $T = 1$: normal softmax
 - $T > 1$: flatter distribution, unlikely tokens get a better chance ($T -> infinity$: uniform)
 
-*Top-k:*
+=== Top-k
 Top-k just removes the bottom $(n - k)$ entries and keeps the top $k$:
 
 Example with $k = 3$:
@@ -303,7 +309,8 @@ Example with $k = 3$:
 ]
 Renormalizing divides by the remaining sum, e.g. $0.45 \/ (0.45 + 0.25 + 0.15) approx 0.53$.
 
-*Top-p*: Keeps the smallest set whose _cumulative_ probabilities reach $p$:
+=== Top-p
+Keeps the smallest set whose _cumulative_ probabilities reach $p$:
 
 Example with $p = 0.80$:
 #[
@@ -320,19 +327,30 @@ Example with $p = 0.80$:
   )
 ]
 
-*Generation limits:* `max_tokens`, stop sequences and the context window don't affect _which_ token is selected,
+=== Generation limits
+`max_tokens`, stop sequences and the context window don't affect _which_ token is selected,
 but _how long_ the generation continues.
 
-=== Base LLM
+== Context window
+The *context window* is the limited number of tokens the model can consider at once.
+If the input doesn't fit, it must be truncated, rejected or compressed.
+
+#include "diagrams/context-window.typ"
+
+= From base model to assistant
+
+== Foundation models
+A foundation model is a large model trained on broad, diverse data (usually with self-supervision) that can be adapted to many downstream tasks.
+
+== Base LLM
 A base LLM is a pre-trained language model optimized for next token prediction.
 It can continue text fluently but isn't necessarily trained to act like an assistant
 $->$ it's just a very sophisticated autocomplete.
 
-=== Instruction tuned LLM
+== Instruction tuning
 Instruction tuning adapts a base model to follow user requests more directly.
 
-
-=== Post-training --- Reinforcement Learning from Human Feedback (RLHF)
+== Reinforcement Learning from Human Feedback (RLHF)
 There are different continuations possible and some are better than others. In
 RLHF, a human chooses the better response.
 A reward model then learns those preferences and is used to optimize the LLM (its weights change).
@@ -343,6 +361,7 @@ A reward model then learns those preferences and is used to optimize the LLM (it
   #b[pre-training] $->$ #b[base model] $->$ #b[instruction tuning] $->$ #b[preference post-training] $->$ #b[assistant model]
 ]
 
+== Chat format
 #merke[
   A model input is usually not just user text but contains certain reserved tokens. The OpenAI library accepts JSON for it.
   #grid(
@@ -373,28 +392,21 @@ A reward model then learns those preferences and is used to optimize the LLM (it
   )
 ]
 
-=== Ways to change model behaviour
+= Using LLMs in practice
+
+== Ways to change model behaviour
 + Change the *model*: Instruction tuning, RLHF (actually change the weights!)
 + Change the *input*: Prompt, system instructions, context
 + Change the *decoding*: Temperature, top-k, top-p
 + Change the *application*: Retrieval, tools, guardrails, workflows
 
-=== Context Window
-The *context window* is the limited number of tokens the model can consider at once.
-If the input doesn't fit, it must be truncated, rejected or compressed.
-
-#include "diagrams/context-window.typ"
-
-=== Model, tokenizer, and runtime
+== Model, tokenizer and runtime
 Different tools expose different parts of the same model ecosystem.
 - Hugging Face (model repository): tokenizer, configuration, model artifacts
 - Ollama (local inference runtime): loads model, runs inference, exposes an API
 - Our Python code (application): sends messages, receives outputs, inspects usage
 
-=== Foundation models
-A foundation model is a large model trained on broad, diverse data (usually with self-supervision) that can be adapted to many downstream tasks.
-
-=== Control means requirements
+== Requirements and AI engineering
 In real applications we want the output to be useful and to satisfy our requirements.
 
 #[
@@ -405,7 +417,7 @@ In real applications we want the output to be useful and to satisfy our requirem
 
 #merke[*AI engineering* is the discipline of designing, building, integrating, deploying, and maintaining AI-based systems by applying software engineering, data engineering, and machine learning practices to transform AI models into reliable, scalable, and useful applications.]
 
-=== LLM: Larger and even larger model
+== Choosing a model size
 Large parameter count can enable strong capabilities --- but bigger is not always better.
 - Task quality & model fit
 - Latency & throughput
