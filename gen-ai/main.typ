@@ -3,24 +3,26 @@
 #set heading(numbering: "1.1.1")
 #set par(justify: true)
 
-#let note(content) = box(fill: orange.lighten(50%), inset: 8pt)[*Note* \ #content]
 #let info-icon = box(
   circle(radius: 0.45em, fill: teal.darken(30%), inset: 0pt)[
     #set align(center + horizon)
     #text(fill: white, size: 0.7em, weight: "bold")[i]
   ],
 )
-#let merke(content) = box(fill: teal.lighten(70%), inset: 8pt)[
+#let merke(content) = block(fill: teal.lighten(70%), inset: 8pt, width: 100%)[
   // The grid centers the icon on the cap height of the title
   #grid(
     columns: 2,
     column-gutter: 0.35em,
     align: horizon,
-    info-icon, [*Merke*],
+    info-icon, [*Remember*],
   )
   #v(0.65em, weak: true)
   #content
 ]
+
+// Short description directly below a heading
+#let subtitle(content) = block(above: 0.7em, below: 1.4em, text(fill: luma(100), style: "italic", content))
 
 // Dark terminal window for code blocks
 #let terminal(title, height: auto, content) = block(
@@ -96,7 +98,7 @@ Our bigram model has learned a probability distribution for the next character.
   [`n`], [0.32], [0.19], [0.00], [0.00], [*0.41*], [0.00], [0.08],
 )
 
-#note[Always using the largest probability (greedy) results in `<START> -> a -> n -> n -> n -> ...`]
+#merke[Always using the largest probability (greedy) results in `<START> -> a -> n -> n -> n -> ...`]
 
 == Sampling
 _Drawing randomly from a probability distribution_.
@@ -505,8 +507,73 @@ The common mental model consists of:
 - *model*
 System-like instructions are then placed inside the initial user turn.
 
-== Anatomy of a rich prompt
+== Anatomy of a rich chat prompt
 
-#include "diagrams/rich-prompt.typ"
+#include "diagrams/rich-chat-prompt.typ"
 
-The component names are only for _us_. The model just receives an ordered token sequence.
+The model just receives an ordered token sequence.
+
+= Context engineering
+#subtitle[Building state around a stateless model]
+== Context
+The context of a model is everything the model can see _now_: system message, current user message,
+examples, retrieved data, and selected parts of the conversation history and
+long-term memory/persisted application state.
+The model itself is stateless, so the application has to pass all of this with every call.
+
+- *Context*: everything the model can see in this call
+- *Conversation history*: previous user and assistant messages chosen for this call
+- *Memory*: stored by the application, only has an effect once it's put back into the context
+
+== The context window is a finite token budget
+For each call, the model can only process a finite sequence. All parts compete for the same space:
+
+#include "diagrams/token-budget.typ"
+
+The longer the conversation, the tighter the budget:
+
+#[
+  #set text(size: 9pt)
+  #let b(content) = badge(orange, content)
+  #b[history grows] $->$ #b[cost, latency, attention dilution] $->$ #b[select, summarize, retrieve or drop]
+]
+
+== Simple memory strategies
+#include "diagrams/memory-strategies.typ"
+#merke[More compression results in lower token cost but also in a greater risk of losing nuance.]
+
+== Memory as a policy
+Memory is not just a database that stores everything, it also needs a _policy_ for what goes in
+and what comes out. Memory is also not ground truth: stored facts can be stale, contradictory,
+incorrectly extracted, irrelevant or privacy-sensitive. Memory management has four steps:
+
+#include "diagrams/memory-policy.typ"
+
+*Retrieve* is part of _context construction_: the application decides what the model sees in this
+call. For the prompt "Find me a restaurant", only the relevant facts are retrieved:
+
+#[
+  #set text(size: 9pt)
+  #let used(content) = badge(green, content)
+  #let unused(content) = badge(gray, text(fill: luma(130), content))
+  #grid(
+    columns: 2,
+    column-gutter: 10pt,
+    row-gutter: 6pt,
+    align: horizon,
+    [*Stored*], [#used[likes sushi] #unused[owns dogs] #used[hates coriander]],
+    [*In the context*], [#used[likes sushi] #used[hates coriander]],
+  )
+]
+
+= Prompting
+- *Zero-shot:* Instruction + task, no demonstration
+- *One-shot:* One demonstration of desired input #math.arrow output behaviour
+- *Few-shot:* Several demonstrations, including edge cases
+
+== In-context learning vs fine-tuning
+_In-context learning_ does not change the weights. It persists only while the
+examples stay in context and costs more tokens each call #math.arrow prompt engineering.
+
+_Fine-tuning_ changes the weights. The examples are in the training data set and it costs
+training + deployment lifecycle #math.arrow model training.
