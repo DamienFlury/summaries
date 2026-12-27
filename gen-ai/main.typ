@@ -47,6 +47,10 @@
 
 #let Pr = math.op("P")
 
+#set page(margin: 2cm)
+// Keep tables on one page
+#show table: set block(breakable: false)
+
 = Gen AI
 
 == Generative AI
@@ -173,9 +177,10 @@ core mental model of the loop stays the same:
   inset: 8pt,
 )[#content]
 
-#badge(red)[learn patterns] $->$ #badge(blue)[predict next item distribution] $->$ #badge(blue)[sample] $->$ #badge(
-  blue,
-)[repeat]
+#[
+  #set text(size: 9pt)
+  #badge(red)[learn patterns] $->$ #badge(blue)[predict next item distribution] $->$ #badge(blue)[sample] $->$ #badge(blue)[append] $->$ #badge(blue)[repeat]
+]
 
 LLMs keep the same loop but replace the count table with a
 neural network.
@@ -195,9 +200,11 @@ Usually, models don't work with raw characters, but with IDs.
 - Learn statistical patterns of how tokens fit together in context
 
 ==== Embedding vs. context
-An embedding describes a token on its own. The Transformer adds the context.
+#block(breakable: false)[
+  An embedding describes a token on its own. The Transformer adds the context.
 
-#include "diagrams/embedding-vs-context.typ"
+  #include "diagrams/embedding-vs-context.typ"
+]
 
 ==== Contextual representations of "bank"
 The same token gets a different vector depending on its context,
@@ -228,7 +235,7 @@ The *embedding lookup* then indexes into the embedding table (a big matrix) and 
 #merke[Instead of a big, sparse lookup table, we learn a function that can generalize. Modern LLMs use a transformer for this function.]
 
 === Transformers
-The Transformer maps the current context to a score for *every* possible next token in the vocabulary.
+#block(sticky: true)[The Transformer maps the current context to a score for *every* possible next token in the vocabulary.]
 
 #include "diagrams/next-token-scores.typ"
 
@@ -274,6 +281,11 @@ $
 $
 Without normalizing again, the values would no longer sum to 1 (for $T != 1$).
 
+Effect of the temperature:
+- $T < 1$: sharper distribution, likely tokens become even more likely ($T -> 0$: greedy)
+- $T = 1$: normal softmax
+- $T > 1$: flatter distribution, unlikely tokens get a better chance ($T -> infinity$: uniform)
+
 *Top-k:*
 Top-k just removes the bottom $(n - k)$ entries and keeps the top $k$:
 
@@ -293,9 +305,11 @@ Example with $k = 3$:
 ]
 Renormalizing divides by the remaining sum, e.g. $0.45 \/ (0.45 + 0.25 + 0.15) approx 0.53$.
 
-*Top-p*: Keeps the smallest set whose _cumulative_ probabilities reach $p$:
+#block(sticky: true)[
+  *Top-p*: Keeps the smallest set whose _cumulative_ probabilities reach $p$:
 
-Example with $p = 0.80$:
+  Example with $p = 0.80$:
+]
 #[
   #let off(content) = text(fill: gray, content)
   #table(
@@ -310,6 +324,9 @@ Example with $p = 0.80$:
   )
 ]
 
+*Generation limits:* `max_tokens`, stop sequences and the context window don't affect _which_ token is selected,
+but _how long_ the generation continues.
+
 === Base LLM
 A base LLM is a pre-trained language model optimized for next token prediction.
 It can continue text fluently but isn't necessarily trained to act like an assistant
@@ -322,9 +339,10 @@ Instruction tuning adapts a base model to follow user requests more directly.
 === Post-training --- Reinforcement Learning from Human Feedback (RLHF)
 There are different continuations possible and some are better than others. In
 RLHF, a human chooses the better response.
-A reward model then learns those preferences.
+A reward model then learns those preferences and is used to optimize the LLM (its weights change).
 
 #[
+  #set text(size: 9pt)
   #let b(content) = badge(red, content)
   #b[pre-training] $->$ #b[base model] $->$ #b[instruction tuning] $->$ #b[preference post-training] $->$ #b[assistant model]
 ]
@@ -366,13 +384,18 @@ A reward model then learns those preferences.
 + Change the *application*: Retrieval, tools, guardrails, workflows
 
 === Context Window
+#block(sticky: true)[
+  The *context window* is the limited number of tokens the model can consider at once.
+  If the input doesn't fit, it must be truncated, rejected or compressed.
+]
+
 #include "diagrams/context-window.typ"
 
 === Model, tokenizer, and runtime
 Different tools expose different parts of the same model ecosystem.
 - Hugging Face (model repository): tokenizer, configuration, model artifacts
-- OLLAMA (local inference runtime): loads model, runs inference, exposes an API
-- Our python code (application): sends messages, receives outputs, inspects usage
+- Ollama (local inference runtime): loads model, runs inference, exposes an API
+- Our Python code (application): sends messages, receives outputs, inspects usage
 
 === Foundation models
 A foundation model is a large model trained on broad, diverse data (usually with self-supervision) that can be adapted to many downstream tasks.
