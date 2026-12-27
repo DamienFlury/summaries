@@ -1,5 +1,8 @@
 #import "cover.typ": cover
 
+#set heading(numbering: "1.1.1")
+#set par(justify: true)
+
 #let note(content) = box(fill: orange.lighten(50%), inset: 8pt)[*Note* \ #content]
 #let info-icon = box(
   circle(radius: 0.45em, fill: teal.darken(30%), inset: 0pt)[
@@ -41,7 +44,10 @@
     columns: 4,
     column-gutter: 3pt,
     align: horizon,
-    dot("#f38ba8"), dot("#f9e2af"), dot("#a6e3a1"), [#h(4pt)#text(fill: rgb("#9399b2"), title)],
+    dot("#f38ba8"),
+    dot("#f9e2af"),
+    dot("#a6e3a1"),
+    [#h(4pt)#text(font: ("Adwaita Sans", "Noto Sans"), fill: rgb("#9399b2"), title)],
   )
   #v(8pt, weak: true)
   #content
@@ -442,3 +448,65 @@ Large parameter count can enable strong capabilities --- but bigger is not alway
 - Latency & throughput
 - Cost
 - Privacy & deployment constraints
+
+
+= Anatomy of a prompt
+== Model templates
+Model templates differ from model to model. The tokenizer knows the template of its model and
+turns the messages into the right format:
+
+#terminal("Python")[
+  ```python
+  from transformers import AutoTokenizer
+
+  tok = AutoTokenizer.from_pretrained(model_id)
+
+  messages = [
+    {"role": "system", "content": "You are a concise tutor."},
+    {"role": "user", "content": "Explain generative AI in one sentence."}
+  ]
+
+  text = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+  print(text)
+  ```
+]
+
+Same messages, different output:
+
+#grid(
+  columns: (1fr, 1fr),
+  gutter: 8pt,
+  terminal("microsoft/Phi-3-mini-4k-instruct")[
+    ```
+    <|system|>
+    You are a concise tutor.<|end|>
+    <|user|>
+    Explain generative AI in one sentence.<|end|>
+    <|assistant|>
+    ```
+  ],
+  terminal("ibm-granite/granite-4.1-3b")[
+    ```
+    <|start_of_role|>system<|end_of_role|>You are a concise tutor.<|end_of_text|>
+    <|start_of_role|>user<|end_of_role|>Explain generative AI in one sentence.<|end_of_text|>
+    <|start_of_role|>assistant<|end_of_role|>
+    ```
+  ],
+)
+
+== Roles are not always the same
+The common mental model consists of:
+- *system prompt*: global instructions
+- *user prompt*: request
+- *assistant prompt*: model response
+
+*Gemma* on the other hand consists only of two types:
+- *user*
+- *model*
+System-like instructions are then placed inside the initial user turn.
+
+== Anatomy of a rich prompt
+
+#include "diagrams/rich-prompt.typ"
+
+The component names are only for _us_. The model just receives an ordered token sequence.
