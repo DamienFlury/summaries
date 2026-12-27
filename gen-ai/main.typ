@@ -1,0 +1,396 @@
+#let note(content) = box(fill: orange.lighten(50%), inset: 8pt)[*Note* \ #content]
+#let info-icon = box(
+  circle(radius: 0.45em, fill: teal.darken(30%), inset: 0pt)[
+    #set align(center + horizon)
+    #text(fill: white, size: 0.7em, weight: "bold")[i]
+  ],
+)
+#let merke(content) = box(fill: teal.lighten(70%), inset: 8pt)[
+  // The grid centers the icon on the cap height of the title
+  #grid(
+    columns: 2,
+    column-gutter: 0.35em,
+    align: horizon,
+    info-icon, [*Merke*],
+  )
+  #v(0.65em, weak: true)
+  #content
+]
+
+// Dark terminal window for code blocks
+#let terminal(title, height: auto, content) = block(
+  width: 100%,
+  height: height,
+  fill: rgb("#1e1e2e"),
+  radius: 5pt,
+  inset: 8pt,
+)[
+  #set text(size: 7.5pt, fill: rgb("#cdd6f4"))
+  #set raw(theme: none)
+  #show raw: set text(size: 7.5pt)
+  // JSON keys blue, other strings green
+  #show regex("\"[^\"]*\":?"): it => text(
+    fill: if it.text.ends-with(":") { rgb("#89b4fa") } else { rgb("#a6e3a1") },
+    it,
+  )
+  #show regex("<\|\w+\|>"): set text(fill: rgb("#cba6f7")) // special tokens
+  #let dot(color) = circle(radius: 2.5pt, fill: rgb(color))
+  #grid(
+    columns: 4,
+    column-gutter: 3pt,
+    align: horizon,
+    dot("#f38ba8"), dot("#f9e2af"), dot("#a6e3a1"), [#h(4pt)#text(fill: rgb("#9399b2"), title)],
+  )
+  #v(8pt, weak: true)
+  #content
+]
+
+#let Pr = math.op("P")
+
+= Gen AI
+
+== Generative AI
+=== Types
+- Autoregressive: One step at a time (e.g. ChatGPT)
+- Diffusion: Iterative denoising (Image generation)
+- Latent Variable (e.g. VAEs)
+- Adversarial: Generator vs discriminator (e.g. GANs)
+
+=== Taxonomy
+*Generative Models*
+- Explicit density
+  - Approximate density
+    - VAEs
+    - Energy-based models
+    - Diffusion models
+  - Tractable density
+    - Autoregressive models
+    - Normalizing flow models
+- Implicit density
+  - Generative adversarial networks
+
+=== Guess the Next Character
+Our bigram model has learned a probability distribution for the next character.
+
+#table(
+  columns: 8,
+  align: (left, ..(center,) * 7),
+  table.header([*Current*], [`a`], [`e`], [`l`], [`m`], [`n`], [`r`], [`<END>`]),
+  [`<START>`], [*0.45*], [0.10], [0.05], [0.10], [0.05], [0.25], [0.00],
+  [`a`], [0.00], [0.00], [0.20], [0.10], [*0.40*], [0.25], [0.05],
+  [`n`], [0.32], [0.19], [0.00], [0.00], [*0.41*], [0.00], [0.08],
+)
+
+#note[Always using the largest probability (greedy) results in `<START> -> a -> n -> n -> n -> ...`]
+
+=== Sampling
+_Drawing randomly from a probability distribution_.
+
+For example:
+#table(
+  columns: 2,
+  table.header([*Random number $u$*], [*Sample*]),
+  [$0 <= u < 0.4$], [`n`],
+  [$0.4 <= u < 0.65$], [`r`],
+  [$0.65 <= u < 0.85$], [`l`],
+  [$0.85 <= u < 0.95$], [`m`],
+  [$0.95 <= u <= 1$], [`<END>`],
+)
+
+If $u = 0.89 ->$ sample `m`
+
+=== n-grams
+Instead of always guessing the next character from just the previous one,
+an n-gram model uses the previous $n - 1$ characters.
+
+// 1. Extract adjacent pairs:
+//   ```
+//   <START> -> A
+//   A       -> N
+//   N       -> N
+//   N       -> A
+//   A       -> <END>
+//   ```
+
+#table(
+  columns: 3,
+  table.header([*Model*], [*Uses this context*], [*Example prediction*]),
+  [Unigram], [no previous character], $Pr("a")$,
+  [Bigram], [1 previous character], $Pr("r" | "a")$,
+  [Trigram], [2 previous characters], $Pr("i" | "ar")$,
+  [4-gram], [3 previous characters], $Pr("a" | "ari")$,
+)
+
+==== Scaling problem
+We have 27 possible next symbols (26 + `<END>`) and
+27 possible current symbols (26 + `<START>`).
+
+#table(
+  columns: 4,
+  table.header([*Model*], [*Number of contexts*], [*Next-character probabilities*], [*Table entries*]),
+  [*Bigram*], $27$, $27$, $27^2$,
+  [*Trigram*], $27^2$, $27$, $27^3$,
+  [*4-gram*], $27^3$, $27$, $27^4$,
+  [*10-gram*], $27^9$, $27$, $27^10$,
+)
+
+==== Sparse data problem
+Certain contexts are never observed.
+#grid(
+  columns: (1fr, 1fr),
+  [
+    *Observed contexts*
+    ```
+    mar -> i
+    ann -> a
+    pet -> r
+    ```
+  ],
+  [
+    *Unobserved contexts*
+
+    ```
+    sdk -> ?
+    qwe -> ?
+    jnc -> ?
+    ```
+  ],
+)
+That's particularly problematic because at generation time,
+the model might see contexts it never met during training.
+
+- *Unseen context*: `sdk` never occurred, so there is no prediction at all.
+- *Unseen transition*: the model saw "maria" but never "mario", so
+  $Pr("o" | "mari") = 0$, even though "mario" is a plausible name.
+
+=== Core idea
+n-grams are very limited and a naive approach, but the
+core mental model of the loop stays the same:
+#let badge(color, content) = box(
+  fill: color.lighten(80%),
+  stroke: color.lighten(40%),
+  radius: 100%,
+  inset: 8pt,
+)[#content]
+
+#badge(red)[learn patterns] $->$ #badge(blue)[predict next item distribution] $->$ #badge(blue)[sample] $->$ #badge(
+  blue,
+)[repeat]
+
+LLMs keep the same loop but replace the count table with a
+neural network.
+
+Usually, models don't work with raw characters, but with IDs.
+
+=== Language models
+#[
+  #let b(content) = badge(teal)[#content]
+  #b[text seen so far] $->$ #b[possible continuations] $->$ #b[probabilities]
+]
+
+
+=== Autoregressive language models
+- Predict the next token in a sequence
+- Represent words and sentences as vectors (embeddings) in high dimensional spaces
+- Learn statistical patterns of how tokens fit together in context
+
+==== Embedding vs. context
+An embedding describes a token on its own. The Transformer adds the context.
+
+#include "diagrams/embedding-vs-context.typ"
+
+==== Contextual representations of "bank"
+The same token gets a different vector depending on its context,
+close to words with a related meaning.
+
+#include "diagrams/contextual-bank.typ"
+
+==== From text to transformer
+#[
+  #set text(size: 9pt)
+  #let b(content) = badge(purple)[#content]
+
+  #b[Text] $->$ #b[Tokenizer] $->$ #b[Token IDs] $->$ #b[Embedding Lookup] $->$ #b[Vectors] $->$ #b[Transformer]
+]
+
+The *tokenizer* splits the text into tokens and maps each token to its ID in the vocabulary:
+
+#table(
+  columns: 6,
+  align: (left, ..(center,) * 5),
+  [*Text*], table.cell(colspan: 5)[`Generative AI is`],
+  [*Tokens*], [`Gen`], [`era`], [`tive`], [`AI`], [`is`],
+  [*Token IDs*], [`791`], [`8415`], [`1234`], [`5678`], [`9012`],
+)
+
+The *embedding lookup* then indexes into the embedding table (a big matrix) and gets the embedding vector of each token.
+
+#merke[Instead of a big, sparse lookup table, we learn a function that can generalize. Modern LLMs use a transformer for this function.]
+
+=== Transformers
+The Transformer maps the current context to a score for *every* possible next token in the vocabulary.
+
+#include "diagrams/next-token-scores.typ"
+
+These scores are called *logits*. They are not probabilities yet. *Softmax* turns them into
+$Pr("next token" | "context")$.
+
+#[
+  #set text(size: 9pt)
+  #let b(content) = badge(red, content)
+  #grid(
+    columns: 2,
+    column-gutter: 12pt,
+    row-gutter: 8pt,
+    align: horizon,
+    [
+      *Name generator*
+    ],
+    [
+      #b[Counts] $->$ #b[Normalize] $->$ #b[Probabilities]
+    ],
+
+    [
+      *Neural language model*
+    ],
+    [
+      #b[Neural Network] $->$ #b[Logits] $->$ #b[Softmax] $->$ #b[Probabilities]
+    ],
+  )
+]
+
+*Softmax:*
+$
+  Pr_i = e^(x_i) / (sum_j e^(x_j)), quad "where" x_i equiv "Logit" i
+$
+With temperature:
+$
+  Pr_i (T) = e^(x_i \/ T) / (sum_j e^(x_j \/ T))
+$
+
+Equivalently, raise the softmax probabilities to the power of $1 \/ T$ and normalize again:
+$
+  Pr_i (T) = Pr_i^(1 \/ T) / (sum_j Pr_j^(1 \/ T))
+$
+Without normalizing again, the values would no longer sum to 1 (for $T != 1$).
+
+*Top-k:*
+Top-k just removes the bottom $(n - k)$ entries and keeps the top $k$:
+
+Example with $k = 3$:
+#[
+  #let off(content) = text(fill: gray, content)
+  #table(
+    columns: 4,
+    align: (left, center, center, center),
+    table.header([*Token*], [*Probability*], [*Candidate?*], [*Renormalized*]),
+    [`mat`], [0.45], text(fill: green.darken(30%), sym.checkmark), [0.53],
+    [`floor`], [0.25], text(fill: green.darken(30%), sym.checkmark), [0.29],
+    [`chair`], [0.15], text(fill: green.darken(30%), sym.checkmark), [0.18],
+    off[`table`], off[0.10], text(fill: red, sym.crossmark), off[0],
+    off[`moon`], off[0.05], text(fill: red, sym.crossmark), off[0],
+  )
+]
+Renormalizing divides by the remaining sum, e.g. $0.45 \/ (0.45 + 0.25 + 0.15) approx 0.53$.
+
+*Top-p*: Keeps the smallest set whose _cumulative_ probabilities reach $p$:
+
+Example with $p = 0.80$:
+#[
+  #let off(content) = text(fill: gray, content)
+  #table(
+    columns: 4,
+    align: (left, center, center, center),
+    table.header([*Token*], [*Probability*], [*Cumulative*], [*Candidate?*]),
+    [`mat`], [0.45], [0.45], text(fill: green.darken(30%), sym.checkmark),
+    [`floor`], [0.25], [0.70], text(fill: green.darken(30%), sym.checkmark),
+    [`chair`], [0.15], [0.85], text(fill: green.darken(30%), sym.checkmark),
+    off[`table`], off[0.10], off[0.95], text(fill: red, sym.crossmark),
+    off[`moon`], off[0.05], off[1.00], text(fill: red, sym.crossmark),
+  )
+]
+
+=== Base LLM
+A base LLM is a pre-trained language model optimized for next token prediction.
+It can continue text fluently but isn't necessarily trained to act like an assistant
+$->$ it's just a very sophisticated autocomplete.
+
+=== Instruction tuned LLM
+Instruction tuning adapts a base model to follow user requests more directly.
+
+
+=== Post-training --- Reinforcement Learning from Human Feedback (RLHF)
+There are different continuations possible and some are better than others. In
+RLHF, a human chooses the better response.
+A reward model then learns those preferences.
+
+#[
+  #let b(content) = badge(red, content)
+  #b[pre-training] $->$ #b[base model] $->$ #b[instruction tuning] $->$ #b[preference post-training] $->$ #b[assistant model]
+]
+
+#merke[
+  A model input is usually not just user text but contains certain reserved tokens. The OpenAI library accepts JSON for it.
+  #grid(
+    columns: (1fr, 1fr),
+    gutter: 8pt,
+    terminal("Application", height: 110pt)[
+      ```json
+      [
+        {
+          "role": "user",
+          "content": "Explain generative AI."
+        }
+      ]
+      ```
+    ],
+    terminal("Model input", height: 110pt)[
+      ```
+      <|start_of_role|>user<|end_of_role|>
+      Explain generative AI.
+      <|end_of_text|>
+      <|start_of_role|>assistant<|end_of_role|>
+
+      ↓ tokenizer
+
+      [12840, 374, 264, ...]
+      ```
+    ],
+  )
+]
+
+=== Ways to change model behaviour
++ Change the *model*: Instruction tuning, RLHF (actually change the weights!)
++ Change the *input*: Prompt, system instructions, context
++ Change the *decoding*: Temperature, top-k, top-p
++ Change the *application*: Retrieval, tools, guardrails, workflows
+
+=== Context Window
+#include "diagrams/context-window.typ"
+
+=== Model, tokenizer, and runtime
+Different tools expose different parts of the same model ecosystem.
+- Hugging Face (model repository): tokenizer, configuration, model artifacts
+- OLLAMA (local inference runtime): loads model, runs inference, exposes an API
+- Our python code (application): sends messages, receives outputs, inspects usage
+
+=== Foundation models
+A foundation model is a large model trained on broad, diverse data (usually with self-supervision) that can be adapted to many downstream tasks.
+
+=== Control means requirements
+In real applications we want the output to be useful and to satisfy our requirements.
+
+#[
+  #let b(content) = badge(red, content)
+
+  #b[model capability] + #b[requirements] + #b[checks] $->$ #b[usable output]
+]
+
+#merke[*AI engineering* is the discipline of designing, building, integrating, deploying, and maintaining AI-based systems by applying software engineering, data engineering, and machine learning practices to transform AI models into reliable, scalable, and useful applications.]
+
+=== LLM: Larger and even larger model
+Large parameter count can enable strong capabilities --- but bigger is not always better.
+- Task quality & model fit
+- Latency & throughput
+- Cost
+- Privacy & deployment constraints
