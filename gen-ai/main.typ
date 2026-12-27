@@ -1,3 +1,5 @@
+#import "cover.typ": cover
+
 #let note(content) = box(fill: orange.lighten(50%), inset: 8pt)[*Note* \ #content]
 #let info-icon = box(
   circle(radius: 0.45em, fill: teal.darken(30%), inset: 0pt)[
@@ -51,6 +53,8 @@
 // Keep tables on one page
 #show table: set block(breakable: false)
 
+#cover(title: [Generative AI], subtitle: [Summary], author: [Damien Flury])
+
 = Generative AI
 
 == Types
@@ -103,6 +107,8 @@ For example:
 )
 
 If $u = 0.89 ->$ sample `m`
+
+The seed then controls the pseudorandom draw. Same seed returns the same random numbers.
 
 == n-grams
 Instead of always guessing the next character from just the previous one,
@@ -234,6 +240,12 @@ The *embedding lookup* then indexes into the embedding table (a big matrix) and 
 
 #merke[Instead of a big, sparse lookup table, we learn a function that can generalize. Modern LLMs use a transformer for this function.]
 
+Typos are fine, the tokenizer can usually still represent the word with smaller subword or
+byte-level units. The Transformer can then probably guess the meaning from context. It may
+require a bit more tokens.
+
+#include "diagrams/typo.typ"
+
 == Transformers
 The Transformer maps the current context to a score for *every* possible next token in the vocabulary.
 
@@ -326,6 +338,13 @@ Example with $p = 0.80$:
     off[`moon`], off[0.05], off[1.00], text(fill: red, sym.crossmark),
   )
 ]
+
+=== Temperature $times$ Top-p
+Two knobs, different effects: *temperature* reshapes the distribution, *top-p* cuts it off.
+
+#include "diagrams/temperature-top-p.typ"
+
+These are useful heuristics, not universal recipes.
 
 === Generation limits
 `max_tokens`, stop sequences and the context window don't affect _which_ token is selected,
