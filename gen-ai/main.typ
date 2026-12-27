@@ -200,11 +200,9 @@ Usually, models don't work with raw characters, but with IDs.
 - Learn statistical patterns of how tokens fit together in context
 
 ==== Embedding vs. context
-#block(breakable: false)[
-  An embedding describes a token on its own. The Transformer adds the context.
+An embedding describes a token on its own. The Transformer adds the context.
 
-  #include "diagrams/embedding-vs-context.typ"
-]
+#include "diagrams/embedding-vs-context.typ"
 
 ==== Contextual representations of "bank"
 The same token gets a different vector depending on its context,
@@ -235,7 +233,7 @@ The *embedding lookup* then indexes into the embedding table (a big matrix) and 
 #merke[Instead of a big, sparse lookup table, we learn a function that can generalize. Modern LLMs use a transformer for this function.]
 
 === Transformers
-#block(sticky: true)[The Transformer maps the current context to a score for *every* possible next token in the vocabulary.]
+The Transformer maps the current context to a score for *every* possible next token in the vocabulary.
 
 #include "diagrams/next-token-scores.typ"
 
@@ -305,11 +303,9 @@ Example with $k = 3$:
 ]
 Renormalizing divides by the remaining sum, e.g. $0.45 \/ (0.45 + 0.25 + 0.15) approx 0.53$.
 
-#block(sticky: true)[
-  *Top-p*: Keeps the smallest set whose _cumulative_ probabilities reach $p$:
+*Top-p*: Keeps the smallest set whose _cumulative_ probabilities reach $p$:
 
-  Example with $p = 0.80$:
-]
+Example with $p = 0.80$:
 #[
   #let off(content) = text(fill: gray, content)
   #table(
@@ -384,10 +380,8 @@ A reward model then learns those preferences and is used to optimize the LLM (it
 + Change the *application*: Retrieval, tools, guardrails, workflows
 
 === Context Window
-#block(sticky: true)[
-  The *context window* is the limited number of tokens the model can consider at once.
-  If the input doesn't fit, it must be truncated, rejected or compressed.
-]
+The *context window* is the limited number of tokens the model can consider at once.
+If the input doesn't fit, it must be truncated, rejected or compressed.
 
 #include "diagrams/context-window.typ"
 
