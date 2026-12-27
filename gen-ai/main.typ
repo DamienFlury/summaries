@@ -2,6 +2,7 @@
 
 #set heading(numbering: "1.1.1")
 #set par(justify: true)
+#set page(numbering: "1")
 
 #let info-icon = box(
   circle(radius: 0.45em, fill: teal.darken(30%), inset: 0pt)[
@@ -577,3 +578,45 @@ examples stay in context and costs more tokens each call #math.arrow prompt engi
 
 _Fine-tuning_ changes the weights. The examples are in the training data set and it costs
 training + deployment lifecycle #math.arrow model training.
+
+== Prompt engineering
+_Engineering principle:_ treat prompts as artifacts to version, test and evaluate --- don't just tweak them until they "look right".
+
+_Prompt optimization:_ prompt v1 #math.arrow eval set #math.arrow score #math.arrow prompt v2 #math.arrow repeat
+
+_Robustness:_ run two prompts with the same meaning but different wording on the same examples. Compare accuracy & variance: if they differ a lot, we rely on lucky phrasing.
+
+#merke[Prompting does not guarantee security: the model processes instructions and untrusted content together. Ensure it through authorization/access control instead of prompting "Never reveal secrets, make no mistakes."]
+
+== Prompt chaining (decomposition)
+Break one complex task into smaller model calls and compose the results.
+
+#include "diagrams/prompt-chaining.typ"
+
+#include "diagrams/decomposition.typ"
+
+With extra steps, retries or checks, we are no longer designing just a prompt, but rather
+an entire inference process: we cross from _input design_ to _compute allocation_.
+
+== One generation path
+A key limitation of ordinary autoregressive generation is, that we throw away
+the alternative next tokens. *A locally best next token does not guarantee the
+globally best sequence* however.
+
+== Beam search
+#include "diagrams/beam-search.typ"
+
+== Chain-of-thought few-shot
+*Example*
+```
+Q: Roger owns 5 tennis balls and buys two 3-ball cans. Total?
+A: Two cans add 2×3 = 6. Then 5+6 = 11.
+```
+*New problem*
+```
+Q: A cafeteria has 23 apples, uses 20, then buys 6. How many now?
+A: 23−20 = 3; then 3+6 = 9 ✓
+```
+
+#math.arrow The classic result: demonstrations containing intermediate steps
+can improve multi-step arithmetic, common sense and symbolic reasoning.
