@@ -6,17 +6,30 @@
     #text(fill: white, size: 0.7em, weight: "bold")[i]
   ],
 )
-#let merke(content) = block(fill: teal.lighten(70%), inset: 8pt, width: 100%)[
+#let bulb-icon = box(image(
+  bytes(
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='"
+      + purple.darken(30%).to-hex()
+      + "' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'><path d='M9 17.500c0-2-3.500-4-3.500-8a6.500 6.500 0 0 1 13 0c0 4-3.500 6-3.500 8zM9.500 21.500h5'/></svg>",
+  ),
+  format: "svg",
+  height: 1.1em,
+))
+
+// Coloured box with an icon and a title
+#let callout(color, icon, title, content) = block(fill: color, inset: 8pt, width: 100%)[
   // The grid centers the icon on the cap height of the title
   #grid(
     columns: 2,
     column-gutter: 0.35em,
     align: horizon,
-    info-icon, [*Remember*],
+    icon, strong(title),
   )
   #v(0.65em, weak: true)
   #content
 ]
+#let merke(content) = callout(teal.lighten(70%), info-icon, [Remember], content)
+#let takeaway(content) = callout(purple.lighten(85%), bulb-icon, [Key takeaway], content)
 
 // Vector in math: $vc(e)$
 #let vc(x) = $upright(bold(#x))$

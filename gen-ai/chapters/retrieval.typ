@@ -84,3 +84,31 @@ contextual vectors* depending on the context.
 
 The initial token embedding of "bank" is the same in both cases, because it is just a
 vocabulary lookup. Only the Transformer layers make the vectors different.
+
+=== Measuring similarity
+To measure how close two embeddings are, we use the *cosine similarity*:
+$
+  cos(theta) = (vc(x) dot vc(y))/(norm(vc(x)) norm(vc(y)))
+$
+So we essentially just measure the angle between them. Same direction
+(regardless of length) is always $1$, perpendicular vectors give $0$ and
+opposite vectors give $-1$.
+
+If the vectors are normalized to length 1, the cosine similarity is simply the dot product.
+
+=== Semantic retrieval
+#include "../diagrams/semantic-retrieval.typ"
+
+#takeaway[
+  #set par(justify: false)
+  #grid(
+    columns: (auto, 1fr),
+    column-gutter: 10pt,
+    row-gutter: 9pt,
+    [*Semantic retrieval*],
+    [helps to find the relevant passage even if the query uses different words: \
+      _"doors open"_ $<->$ _"library opens"_],
+    [*RAG*], [uses the retrieved documents to generate a *grounded* answer],
+  )
+]
+
