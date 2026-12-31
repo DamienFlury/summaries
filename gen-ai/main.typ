@@ -17,4 +17,6 @@
 #include "chapters/prompt-anatomy.typ"
 #include "chapters/context-engineering.typ"
 #include "chapters/prompting.typ"
+#include "chapters/why-retrieval.typ"
+#include "chapters/embeddings.typ"
 #include "chapters/retrieval.typ"

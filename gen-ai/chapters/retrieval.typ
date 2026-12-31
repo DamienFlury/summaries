@@ -1,197 +1,181 @@
 #import "../lib.typ": *
 
-= Retrieval
-== Why not give the LLM everything?
-- The corpus can exceed the context window
-- Longer prompts increase inference work, latency and token cost
-- Irrelevant documents compete with useful evidence
-- Even if everything fits, relevant information can get lost among the rest (needle-in-a-haystack problem)
-- _Lost in the middle_: with the same documents, the answer quality depends on where the relevant one is placed. The beginning and end work best
+= Retrieval in Practice
+Do not embed an entire document, otherwise, several problems appear:
+- Too much mixed content: One vector alone can hardly summarize everything,
+  especially when there are different topics covered.
+- Relevant information is diluted: the part answering the query might be just
+  one sentence in the document.
+- Context windows & embedding limits: entire document at once might be
+  truncated.
+- Efficiency: sending an entire document to the LLM costs more than just the
+  relevant passage.
 
-Context capacity (does it fit?) and context selection (is it the right information?) are different problems.
+*Solution:* _Chunking_ gives retrieval finer granularity: retrieve the relevant
+passage instead of the whole document.
 
-== Long context vs retrieval
-*Long context:*
-- Cannot miss a document during retrieval, because nothing is filtered out.
-- Is simple when the source set is small.
-- Can waste a lot of inference compute on irrelevant tokens.
+#include "../diagrams/vector-search-pipeline.typ"
 
-*Retrieval first:*
-- Selects a smaller evidence set.
-- Can lower context costs and preserves provenance#footnote[Provenance = origin, dt. "Herkunft"].
-- Can fail if retrieval misses required evidence.
+== Indexing and querying
+*Documents:* #b[extract text] #math.arrow #b[chunk] #math.arrow #b[embed passages] #math.arrow #b[store index]
 
+*Query:* #b[embed query] #math.arrow #b[search index] #math.arrow #b[return top-k passages]
 
-== RAG
-_Retrieval-Augmented Generation_ (RAG) first retrieves the passages that are relevant
-to the question, then the LLM generates its answer based on them.
+== RAG in practice
+=== A bad boundary can remove the answer
+#example[
+  A book loan can be renewed once unless another reader has reserved the book.
 
-#b[large external collection] #math.arrow #b[retrieve candidates] #math.arrow #b[select evidence] #math.arrow #b[LLM context]
+  We can chunk this accidentally like:
+  A. "A book can renewed once",
+  B. "unless another reader has reserved the book."
+]
 
-== Retrieval algorithms
-=== BM25: a strong lexical baseline
-BM25 is _lexical_: it matches exact words, not meaning. A document scores well if it contains informative query terms.
+*Solution:* Preserve condition and solution together. Preserve a heading such
+as "Library #math.arrow Renewals".
 
-#include "../diagrams/bm25.typ"
+=== Chunking granularity
+#table(
+  columns: (auto, auto, auto),
+  table.header([*Strategy*], [*Benefit*], [*Risk*]),
+  [Whole document], [Simple; broad context], [Mixed topics, dilution, truncation, weak local matches],
+  [Sentence/paragraph],
+  [Often follows semantic boundaries naturally],
+  [Can lose headings, referents or surrounding conditions],
 
-=== BM25 misses a relevant document
-#block(sticky: true)[BM25 cannot find relevant documents that use different words than the query:]
+  [Token window + overlap], [Predictable size; repeated boundary context], [Duplicate results],
+  [Structure-aware], [Keep headings, clauses, tables, records together], [Requires reliable document parsing],
+)
 
-#include "../diagrams/bm25-miss.typ"
+=== Storing more than just the embedding
+Storing a richer object allows us to cite and inspect the source and avoids stale evidence with version metadata.
+#terminal("Rich embedding object")[```json
+{
+  "chunk_id": "C2",
+  "document_id": "library-guide",
+  "section": "Renewals",
+  "page": 3,
+  "version": "2026-09",
+  "allowed_groups": ["students", "staff"],
+  "text": "A book loan can be renewed once unless ..."
+}
+```]
 
-To borrow a book _in person_, the library has to be open, so C4 is needed to answer the question. But it
-shares no word with the query and scores 0. The LLM never sees it, while the document about laptops makes it into the context.
-To find C4, we have to search by *meaning* instead of words.
+=== Lexical vs. dense search
+- *Lexical search* matches words, e.g. BM25. Best for names, codes and exact
+  terms ("Error E1042"), but can miss paraphrases.
+- *Dense search* compares embeddings (semantic retrieval). Finds "renew a loan"
+  for "keep a book for longer", but can confuse related topics.
 
-== Embeddings
-#subtitle[A learned mapping from an object into a vector space.]
+=== Hybrid retrieval
+Lexical search is more exact, dense search is more general, so we often combine
+both: each search returns its own *top-k list*, then we fuse the two lists and
+remove duplicates. The result is one _candidate set_.
 
-#b[text $x$] #math.arrow #b[embedding model $f(x)$] #math.arrow #b[vector $vc(e) = f(x) in RR^d$]
-- The dimension $d$ is fixed by the model
-- Individual dimensions usually have no human-readable meaning (there is no "gender", "age" or "color" dimension).
-  Meaning is spread across many of them
-- Geometry is important: texts with a similar meaning end up close together in the vector space
+#b[lexical ranking] + #b[dense ranking] #math.arrow #b[fusion] #math.arrow #b[candidate set]
 
-=== Embeddings vs one-hot
+==== Reciprocal Rank Fusion (RRF)
+RRF fuses the lists using only the ranks. For each document $d$, add up its
+contribution from every list $i$ it appears in:
+$ "RRF"(d) = sum_i 1 / (c + "rank"_i (d)) $
+- $c$ is a constant, usually 60.
+- Rank 1 is the best rank. The higher the rank number, the less it contributes.
+- Ranks are always comparable, unlike the raw scores: a BM25 score and a cosine
+  similarity are on different scales.
+
+#example[
+  #table(
+    columns: 5,
+    table.header([*Document*], [*BM25 rank*], [*Dense rank*], [*RRF contribution*], [*Final rank*]),
+    [A], [1], [2], $1/61 + 1/62 = 0.0325$, [1],
+    [B], [2], [-], $1/62 = 0.0161$, [3],
+    [C], [3], [1], $1/63 + 1/61 = 0.0323$, [2],
+    [D], [-], [3], $1/63 = 0.0159$, [4],
+  )
+]
+
+=== Reranking
+The first search is fast but rough. A _reranker_ sorts the candidates again, more
+carefully:
+
+#b[candidate set] #math.arrow #b[reranker] #math.arrow #b[final ranking]
+
+- It reads the query and one chunk *together* and scores how relevant the chunk
+  is, typically with a _cross-encoder_.
+- Too slow for the whole corpus (one model run per chunk), so only the candidates
+  are reranked.
+- It can only reorder: a chunk the first search missed stays missing.
+- *Fusion* merges several lists by rank, *reranking* reads the text.
+
+#b[BM25 + dense] #math.arrow #b[fusion] #math.arrow #b[candidate set] #math.arrow #b[reranker] #math.arrow #b[final ranking]
+
+=== Coverage-noise tension
+A lower $k$ has more focus, lower cost but a higher risk of missing required
+evidence. A large $k$ has more coverage, but also more distractors and more
+context & reranking work.
+
+=== Retrieve broadly, then rerank
+Rerank is more expensive, so we first retrieve.
+
+#badge(green)[all chunks] #math.arrow #badge(green)[fast
+  retrieval] #math.arrow #badge(green)[50 candidates] #math.arrow
+#badge(blue)[reranker] #math.arrow #badge(blue)[5 passages]
+
+#text(fill: green)[*Stage 1:*]
+- Cheap per candidate
+- Search a large collection
+- Aim for candidate recall
+#text(fill: blue)[*Stage 2:*]
+- More expensive scoring
+- Only score the candidate set
+- Improve final ordering
+
+=== Balancing reranking
+...
+
+```py
+from sentence_transformers import CrossEncoder
+
+reranker = CrossEncoder(
+    "cross-encoder/ms-marco-MiniLM-L6-v2"
+)
+
+query = "How do I renew a library book?"
+candidates = [doc1, doc2, doc3, doc4]
+
+pairs = [(query, doc) for doc in candidates]
+scores = reranker.predict(pairs)
+
+ranking = sorted(
+    zip(scores, candidates),
+    key=lambda x: x[0],
+    reverse=True
+)
+```
+
+=== Exact vs approximate nearest neighbours
 #grid(
   columns: (1fr, 1fr),
   [
-    *One-hot:*
-    ```
-    cat = [1, 0, 0, 0, ...]
-    ```
-    - Sparse
-    - Dimension grows with vocabulary
-    - No learned similarity
+    *Exact search*
+    - Checks the full searchable set.
+    - Returns the exact nearest neighbours under the chosen metric.
+    - Cost grows with the number of stored vectors.
   ],
   [
-    *Learned embeddings:*
-    ```
-    cat = [0.21, -0.81, 0.44, ...]
-    ```
-    - Dense
-    - Fixed dimension
-    - Geometry can encode useful relationships
+    *Approximate search*
+    - Visits only part of the search structure.
+    - Can trade neighbour recall for latency/memory.
+    - Needs its own recall and latency evaluation.
   ],
 )
 
-#merke[One-hot encodings don't capture meaning: $"cat" dot "dog" = 0$, but also $"cat" dot "car" = 0$; cat should be closer to dog than to car.]
-
-=== Transformers create contextual representations
-The same word can have different meanings in different contexts. For example,
-a _river bank_ is different from a _money bank_. Transformers create *different
-contextual vectors* depending on the context.
-
-The initial token embedding of "bank" is the same in both cases, because it is just a
-vocabulary lookup. Only the Transformer layers make the vectors different.
-
-=== Measuring similarity
-To measure how close two embeddings are, we use the *cosine similarity*:
-$
-  cos(theta) = (vc(x) dot vc(y))/(norm(vc(x)) norm(vc(y)))
-$
-So we essentially just measure the angle between them. Same direction
-(regardless of length) is always $1$, perpendicular vectors give $0$ and
-opposite vectors give $-1$.
-
-If the vectors are normalized to length 1, the cosine similarity is simply the dot product.
-
-=== Semantic retrieval
-#include "../diagrams/semantic-retrieval.typ"
-
-#takeaway[
-  #set par(justify: false)
-  #grid(
-    columns: (auto, 1fr),
-    column-gutter: 10pt,
-    row-gutter: 9pt,
-    [*Semantic retrieval*],
-    [helps to find the relevant passage even if the query uses different words: \
-      _"doors open"_ $<->$ _"library opens"_],
-
-    [*RAG*], [uses the retrieved documents to generate a *grounded* answer],
-  )
-]
-
-=== Pooling
-A Transformer calculates one embedding for each token. For retrieval, however, we
-want a single vector for the whole text. One way to get it is *mean pooling*:
-$
-  vc(e) = 1/T sum_(i=1)^T vc(e)_i
-$
-where $T$ is the number of tokens and $vc(e)_i$ the embedding of token $i$.
-
-#merke[Pooling is model-specific. Use the same pooling algorithm that was used for training.]
-
-
-#example[
-  *Example:* multilingual-e5-large-instruct
-
-  #grid(
-    columns: (1fr, 1fr),
-    column-gutter: 12pt,
-    row-gutter: 8pt,
-    [*Query* (with instruction)], [*Document* (text only)],
-    [
-      _Instruct:_ Retrieve passages that answer the query. \
-      _Query:_ How can I keep a library book longer?
-    ],
-    [A book loan can be renewed once unless another reader has reserved the book.],
-
-    [$arrow.b$ E5 with mean pooling \ $vc(q) in RR^1024$], [$arrow.b$ E5 with mean pooling \ $vc(d) in RR^1024$],
-  )
-
-  Both vectors are normalized, so $vc(q) dot vc(d)$ is the cosine similarity. Text beyond 512 tokens is cut off.
-]
-
-
-==== Usage
-#block(breakable: false)[
-```py
-from sentence_transformers import SentenceTransformer
-model = SentenceTransformer("intfloat/multilingual-e5-large-instruct")
-task = "Given a web search query, retrieve relevant passages that answer the query"
-query = f"Instruct: {task}\nQuery: How can I keep a book longer?"
-documents = [
-  "Books may be borrowed for 28 days.",
-  "A book loan can be renewed once unless another reader has reserved it.",
-  "The library opens Monday to Friday."
-]
-q = model.encode([query], normalize_embeddings=True)
-D = model.encode(documents, normalize_embeddings=True)
-scores = D @ q[0]
-```
-]
-
-=== Multimodal embeddings
-The input to an embedding model does not need to be just text; it can also be
-images, audio, video, PDFs, etc.
-
-For models trained into a shared space, semantically related objects from
-different modalities can be close (e.g. "A dog running through grass" $<->$ A
-picture of a dog running).
-
-*Example:*
-CLIP supports text and image embeddings. It is trained with contrastive learning on matching and non-matching image--text pairs.
-It is mostly used for cross-modal retrieval, zero-shot image classification and image similarity.
-
-=== The embedding contract
-Query and document vectors are only comparable if they follow the same *contract*:
-- Both vectors need to be in *compatible space* (from compatible encoders).
-- *Correct input mode:* Some models use different query and document prefixes (or modes).
-- *Correct metric:* cosine, dot-product, normalization and distance must match
-- *Correct input length:* longer text might be truncated
-
-#merke[Same dimension does not mean same embedding space. Changing the embedding model usually means re-embedding the whole collection.]
-
+=== Tools in a retrieval stack
 #table(
-  columns: (auto, 1fr),
-  table.header([*What can differ?*], [*Question to ask*]),
-  [Output size], [How many dimensions are produced (which vector space, e.g. $RR^1024$)?],
-  [Input length], [How much text can be embedded before it is truncated?],
-  [Query/document mode], [Are different prefixes, instructions or encoders required?],
-  [Languages/domain], [Was the model trained for the language and data we care about?],
-  [Modalities], [Text only, or images and rich documents?],
-  [Metric + normalization], [Cosine, dot-product, L2? Should vectors be normalized?],
-  [Deployment], [Local model or hosted API?],
+  columns: 3,
+  table.header([*Layer*], [*Responsibility*], [*Examples*]),
+  [Similarity-search library], [Build and search vector indexes], [FAISS],
+  [Database extension], [Add vector search to an existing database], [PostgreSQL + pgvector],
+  [Vector/retrieval database], [Lexical search + vector search + filters], [Elasticsearch, OpenSearch],
+  [Managed vector service], [Hosted indexes and operational management], [Pinecone],
 )
