@@ -108,7 +108,90 @@ If the vectors are normalized to length 1, the cosine similarity is simply the d
     [*Semantic retrieval*],
     [helps to find the relevant passage even if the query uses different words: \
       _"doors open"_ $<->$ _"library opens"_],
+
     [*RAG*], [uses the retrieved documents to generate a *grounded* answer],
   )
 ]
 
+=== Pooling
+A Transformer calculates one embedding for each token. For retrieval, however, we
+want a single vector for the whole text. One way to get it is *mean pooling*:
+$
+  vc(e) = 1/T sum_(i=1)^T vc(e)_i
+$
+where $T$ is the number of tokens and $vc(e)_i$ the embedding of token $i$.
+
+#merke[Pooling is model-specific. Use the same pooling algorithm that was used for training.]
+
+
+#example[
+  *Example:* multilingual-e5-large-instruct
+
+  #grid(
+    columns: (1fr, 1fr),
+    column-gutter: 12pt,
+    row-gutter: 8pt,
+    [*Query* (with instruction)], [*Document* (text only)],
+    [
+      _Instruct:_ Retrieve passages that answer the query. \
+      _Query:_ How can I keep a library book longer?
+    ],
+    [A book loan can be renewed once unless another reader has reserved the book.],
+
+    [$arrow.b$ E5 with mean pooling \ $vc(q) in RR^1024$], [$arrow.b$ E5 with mean pooling \ $vc(d) in RR^1024$],
+  )
+
+  Both vectors are normalized, so $vc(q) dot vc(d)$ is the cosine similarity. Text beyond 512 tokens is cut off.
+]
+
+
+==== Usage
+#block(breakable: false)[
+```py
+from sentence_transformers import SentenceTransformer
+model = SentenceTransformer("intfloat/multilingual-e5-large-instruct")
+task = "Given a web search query, retrieve relevant passages that answer the query"
+query = f"Instruct: {task}\nQuery: How can I keep a book longer?"
+documents = [
+  "Books may be borrowed for 28 days.",
+  "A book loan can be renewed once unless another reader has reserved it.",
+  "The library opens Monday to Friday."
+]
+q = model.encode([query], normalize_embeddings=True)
+D = model.encode(documents, normalize_embeddings=True)
+scores = D @ q[0]
+```
+]
+
+=== Multimodal embeddings
+The input to an embedding model does not need to be just text; it can also be
+images, audio, video, PDFs, etc.
+
+For models trained into a shared space, semantically related objects from
+different modalities can be close (e.g. "A dog running through grass" $<->$ A
+picture of a dog running).
+
+*Example:*
+CLIP supports text and image embeddings. It is trained with contrastive learning on matching and non-matching image--text pairs.
+It is mostly used for cross-modal retrieval, zero-shot image classification and image similarity.
+
+=== The embedding contract
+Query and document vectors are only comparable if they follow the same *contract*:
+- Both vectors need to be in *compatible space* (from compatible encoders).
+- *Correct input mode:* Some models use different query and document prefixes (or modes).
+- *Correct metric:* cosine, dot-product, normalization and distance must match
+- *Correct input length:* longer text might be truncated
+
+#merke[Same dimension does not mean same embedding space. Changing the embedding model usually means re-embedding the whole collection.]
+
+#table(
+  columns: (auto, 1fr),
+  table.header([*What can differ?*], [*Question to ask*]),
+  [Output size], [How many dimensions are produced (which vector space, e.g. $RR^1024$)?],
+  [Input length], [How much text can be embedded before it is truncated?],
+  [Query/document mode], [Are different prefixes, instructions or encoders required?],
+  [Languages/domain], [Was the model trained for the language and data we care about?],
+  [Modalities], [Text only, or images and rich documents?],
+  [Metric + normalization], [Cosine, dot-product, L2? Should vectors be normalized?],
+  [Deployment], [Local model or hosted API?],
+)
