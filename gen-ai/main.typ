@@ -6,6 +6,7 @@
 #set page(margin: 2cm)
 // Keep tables on one page
 #show table: set block(breakable: false)
+#show table: set math.frac(style: "horizontal")
 
 #cover(title: [Generative AI], subtitle: [Summary], author: [Damien Flury])
 
@@ -20,3 +21,4 @@
 #include "chapters/why-retrieval.typ"
 #include "chapters/embeddings.typ"
 #include "chapters/retrieval.typ"
+#include "chapters/evaluate-retrieval.typ"
